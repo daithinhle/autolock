@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 RELOAD_INTERVAL = 2.0
 HOUSEKEEPING_INTERVAL = 3600.0
 CONSENT_INTERVAL = 5.0
+LOCK_ENGAGE_GRACE = 5.0   # chờ màn hình khóa xuất hiện sau LockWorkStation
 
 
 class App:
@@ -263,6 +264,10 @@ class App:
             self._set_state("locked", "Đã khóa")
             return 1.0
         if self._was_locked:
+            if not self.dry_run and now - self._lock_requested_at < LOCK_ENGAGE_GRACE:
+                # LockWorkStation cần chút thời gian mới chuyển sang màn hình khóa: chưa coi là đã mở khóa.
+                self._set_state("locked", "Đang khóa")
+                return 0.3
             self._on_unlocked(now)
 
         # --- Tạm dừng / cửa sổ con cần camera / ngoài lịch.
