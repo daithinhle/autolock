@@ -90,6 +90,9 @@ class Status(enum.Enum):
     LOCK = "lock"
 
 
+INPUT_JITTER = 0.25   # giây
+
+
 class PresenceMonitor:
     def __init__(self, lock_seconds: float, warn_seconds: float, warn_before_lock: float, now: float):
         self.lock_seconds = lock_seconds
@@ -116,8 +119,10 @@ class PresenceMonitor:
     def note_input(self, last_input: float) -> None:
         """Thao tác bàn phím/chuột là bằng chứng có mặt (trừ khi đã xác nhận người lạ)."""
         if not self.stranger and last_input > self.last_present:
+            # Lệch vài ms do tính từ hai đồng hồ không phải là thao tác mới: đừng báo lại.
+            if last_input - self.last_present > INPUT_JITTER:
+                self._warned = False
             self.last_present = last_input
-            self._warned = False
 
     def mark_stranger(self, first_seen: float) -> None:
         self.stranger = True
@@ -149,6 +154,9 @@ class PresenceMonitor:
         return max(0.0, self.lock_seconds - self.absent_for(now))
 
 
+SAME_INPUT_TOLERANCE = 2.0   # giây: hai mốc thao tác cuối gần hơn mức này là cùng một đợt không thao tác
+
+
 class IdleLock:
     """Khóa sau N phút không gõ phím/di chuột (dù camera vẫn thấy bạn), báo trước 15s."""
 
@@ -168,7 +176,9 @@ class IdleLock:
         limit = self.minutes * 60
         if idle_seconds >= limit:
             return "lock"
-        if idle_seconds >= limit - self.warn_seconds and self._warned_for != last_input:
+        # last_input tính từ hai đồng hồ nên lệch vài ms mỗi lần: so gần đúng, không so bằng.
+        same_idle = self._warned_for is not None and abs(last_input - self._warned_for) < SAME_INPUT_TOLERANCE
+        if idle_seconds >= limit - self.warn_seconds and not same_idle:
             self._warned_for = last_input
             return "warn"
         return None

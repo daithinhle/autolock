@@ -120,6 +120,27 @@ def test_idle_lock():
     assert il.check(585, 100) == "warn"   # đợt mới
 
 
+def test_absence_warns_once_despite_clock_jitter():
+    m = PresenceMonitor(12, 3, 5, 1000.0)
+    warns = 0
+    for i in range(20):
+        now = 1007.0 + i * 0.2
+        m.note_input(1000.0 + i * 0.002)
+        warns += m.should_warn(now, 1000.0)
+    assert warns == 1
+    m.note_input(1011.0)                   # thao tác thật: đợt mới
+    assert m.should_warn(1018.5, 1000.0)
+
+
+def test_idle_lock_warns_once_despite_clock_jitter():
+    # last_input = giờ hiện tại - idle, nên lệch vài ms giữa các vòng dù người dùng không chạm máy.
+    il = IdleLock(minutes=5, warn_seconds=15)
+    rng = random.Random(1)
+    results = [il.check(285 + i * 0.5, 1000 + rng.uniform(-0.02, 0.02)) for i in range(30)]
+    assert results.count("warn") == 1
+    assert il.check(285, 1400) == "warn"   # thao tác rồi lại ngừng: đợt mới, báo lại
+
+
 def test_camera_policy_continuous_always_on():
     p = CameraPolicy("continuous", 8, 3, now=0)
     assert p.want_camera(0, 0, False, None)
