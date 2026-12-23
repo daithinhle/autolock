@@ -12,14 +12,14 @@ CÀI ĐẶT
 2. Chạy AutoLock.exe.
    Nếu Windows hiện "Windows protected your PC" (vì app chưa được ký số):
    bấm "More info" -> "Run anyway".
-3. Cửa sổ "Đăng ký khuôn mặt chủ máy" hiện ra: bấm "Bắt đầu quét" và làm theo
-   6 bước. App chỉ lưu đặc trưng số của khuôn mặt, không lưu ảnh của bạn.
+3. Cửa sổ "Đăng ký khuôn mặt chủ máy" hiện ra: ngồi một mình, bấm "Bắt đầu
+   quét" và làm theo 6 bước. App chỉ lưu đặc trưng số của khuôn mặt, không lưu ảnh của bạn.
 4. App chạy ẩn ở khay hệ thống (góc phải taskbar, có thể nằm trong mũi tên ^)
    và tự chạy lại mỗi khi đăng nhập Windows.
 
 SỬ DỤNG
 - Rời khỏi máy khoảng 12 giây -> máy tự khóa.
-- Nhấp chuột phải vào icon camera ở khay hệ thống: tạm dừng, chế độ camera,
+- Nhấp chuột phải vào icon ổ khóa ở khay hệ thống: tạm dừng, chế độ camera,
   tự khóa khi không thao tác, ảnh người lạ, đăng ký lại khuôn mặt, cài đặt.
 - Máy có nhiều camera (ví dụ camera hồng ngoại Windows Hello) mà app không thấy
   mặt bạn: vào Cài đặt -> "Camera số", thử 1, 2...

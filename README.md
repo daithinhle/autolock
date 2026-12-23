@@ -5,15 +5,16 @@ Tự khóa Windows khi bạn (chủ máy) rời khỏi webcam. Chạy ẩn ở k
 ## Lần đầu sử dụng
 
 Mở `AutoLock.exe`: cửa sổ **Đăng ký khuôn mặt chủ máy** hiện ra (đây là cửa sổ duy nhất có hình camera).
-Bấm "Bắt đầu quét" rồi làm theo 6 bước: nhìn thẳng, quay trái, quay phải, ngẩng, cúi, nhìn thẳng.
+Ngồi một mình trước camera, bấm "Bắt đầu quét" rồi làm theo 6 bước: nhìn thẳng, quay trái, quay phải, ngẩng, cúi, nhìn thẳng.
 Bước đầu ghi lại tư thế gốc của bạn, các bước sau so với tư thế đó. Nếu một bước không nhận được tư thế, sau 5s nó tự chấp nhận.
+Có người thứ hai trong hình thì app tạm dừng lấy mẫu. Quét xong mà các mẫu không khớp nhau thì phải quét lại, hồ sơ cũ giữ nguyên.
 App chỉ lưu 24 vector đặc trưng vào `%LOCALAPPDATA%\AutoLock\owner.npz`. Đăng ký lại bằng menu tray.
 
 ## Cách hoạt động
 
 Mỗi 0.5s chụp 1 frame và coi là **có mặt** nếu:
 1. Thấy **mặt chủ máy** (YuNet + SFace, độ giống ≥ 0.40), hoặc
-2. Không thấy mặt / mặt không rõ ai (góc nghiêng, thiếu sáng) nhưng thấy người đủ lớn trong khung hình (YOLOX), hoặc có gõ phím/di chuột trong 5s gần nhất.
+2. Không thấy mặt / mặt không rõ ai (góc nghiêng, thiếu sáng) nhưng thấy rõ một khuôn mặt hoặc người đủ lớn trong khung hình (YOLOX), hoặc có gõ phím/di chuột trong 5s gần nhất.
 
 Nếu chỉ thấy **mặt người lạ** (độ giống < 0.25) thì coi như chủ máy đã rời đi: dù người đó có gõ phím, máy vẫn khóa sau 12s.
 Để không nhận nhầm chủ máy là người lạ, kết luận "người lạ" cần bằng chứng rõ:
@@ -78,6 +79,9 @@ Driver camera trên máy dev bỏ qua yêu cầu giảm FPS (vẫn 30fps), nên 
 ## Tài nguyên
 
 - Độ ưu tiên tiến trình Below Normal + Efficiency mode (EcoQoS), OpenCV chạy 1 luồng.
+- Vừa nhận ra chủ máy: kiểm tra 1 lần/giây thay vì 2; mất dấu là quay lại nhịp đầy đủ ngay.
+- Model phát hiện người được nhả khỏi RAM (~47 MB) sau 60s không dùng, nạp lại mất ~80 ms.
+- OpenBLAS chạy 1 luồng: bộ nhớ cấp phát giảm ~480 MB.
 - Đang gõ phím/di chuột: không giải mã/phân tích ảnh, chỉ kiểm tra người lạ mỗi 3s.
 - Model phát hiện người (nặng nhất) chỉ chạy khi không thấy mặt chủ máy và không có thao tác.
 - Chạy pin: 1 frame/giây thay vì 2. Tắt camera khi máy khóa/tạm dừng.
@@ -120,7 +124,8 @@ Chỉ chạy một bản cùng lúc (mở bản thứ hai sẽ tự thoát).
 | `strangers.py` | Ảnh người lạ, dọn theo thời hạn |
 | `winapi.py` | LockWorkStation, thời gian không thao tác, trạng thái khóa, pin, EcoQoS, registry |
 | `paths.py`, `offline.py`, `config.py`, `schedule.py`, `logsetup.py` | Thư mục dữ liệu, chặn mạng, cấu hình, lịch, log |
-| `tray.py`, `enroll.py`, `settings_ui.py`, `ui_common.py` | Giao diện |
+| `tray.py`, `enroll.py`, `settings_ui.py` | Icon khay, cửa sổ đăng ký, cửa sổ cài đặt |
+| `theme.py`, `ui_kit.py`, `ui_common.py` | Bảng màu, bộ thành phần giao diện tối dùng chung, khung video |
 
 Model ONNX không nằm trong git (`.gitignore`); `build.ps1` tự gọi `tools\download_models.py`.
 
@@ -136,10 +141,10 @@ Menu: tạm dừng 15/30/60 phút, tiếp tục, chế độ camera (Khi cần/L
 ```
 Tạo ra:
 - `dist\AutoLock\AutoLock.exe`: bản chạy trên máy này (dữ liệu ở `%LOCALAPPDATA%\AutoLock`).
-- `dist\AutoLock-portable-<ngày>.zip` (~124 MB, giải nén ~215 MB): bản mang sang máy khác. Gói sạch, không chứa cấu hình,
+- `dist\AutoLock-portable-<ngày>.zip` (~119 MB, giải nén ~204 MB): bản mang sang máy khác. Gói sạch, không chứa cấu hình,
   khuôn mặt, log hay ảnh của máy build. Kèm `HUONG-DAN.txt` cho người nhận.
 
-Script bỏ các file không dùng (~37 MB): backend ffmpeg của OpenCV (app đọc camera qua DirectShow) và codec AVIF của Pillow.
+Script bỏ các phần không dùng: backend ffmpeg của OpenCV (app đọc camera qua DirectShow), OpenSSL, numpy.random/fft và các codec phụ của Pillow.
 
 ### Chế độ portable
 
