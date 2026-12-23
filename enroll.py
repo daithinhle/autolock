@@ -4,7 +4,6 @@ from __future__ import annotations
 import time
 import tkinter as tk
 from dataclasses import dataclass
-from tkinter import messagebox
 
 import cv2
 import numpy as np
@@ -14,8 +13,9 @@ import config as config_mod
 import owner as owner_mod
 import paths
 import vision
-from ui_common import (FONT, FONT_BOLD, FONT_TITLE, CameraFeed, enable_dpi_awareness, preview_width, to_photo,
-                       video_label)
+from theme import ACCENT, BG, DANGER, ELEVATED, MUTED, TEXT, WARNING, bgr
+from ui_common import CameraFeed, preview_width, to_photo, video_label
+from ui_kit import (FONT_TITLE, Pill, center, enable_dpi_awareness, info, label, px, set_app_id, setup_window)
 
 SAMPLES_PER_STEP = owner_mod.ENROLL_SAMPLES // 6
 SAMPLE_INTERVAL = 0.25
@@ -25,6 +25,7 @@ PITCH_TURN = 0.08
 FRAME_INTERVAL_MS = 100         # xem trước ~10 khung hình/giây
 PREVIEW_DETECT_INTERVAL = 0.3   # chưa quét: dò mặt mỗi 0.3s
 OTHER_FACE_MIN_SCORE = 0.7      # khuôn mặt thứ hai từ điểm này trở lên = có người khác trong hình
+CAPTURE_FLASH = 0.35            # khung chuyển xanh bấy lâu sau mỗi mẫu ghi được
 IDLE_CAMERA_OFF = 120.0         # mở cửa sổ mà không quét quá 2 phút thì tắt camera
 
 
@@ -50,6 +51,18 @@ def pick_face(faces) -> tuple[vision.Face | None, bool]:
         return None, False
     face = max(faces, key=lambda f: f.width)
     return face, any(f is not face and f.score >= OTHER_FACE_MIN_SCORE for f in faces)
+
+
+def draw_guide(img: np.ndarray, color: str) -> np.ndarray:
+    """Làm tối phần ngoài khung bầu dục hướng dẫn và viền khung bằng `color`."""
+    h, w = img.shape[:2]
+    oval = ((w // 2, h // 2), (int(h * 0.31), int(h * 0.41)), 0, 0, 360)
+    mask = np.zeros((h, w), np.uint8)
+    cv2.ellipse(mask, *oval, 255, -1)
+    shown = cv2.convertScaleAbs(img, alpha=0.45)
+    cv2.copyTo(img, mask, shown)
+    cv2.ellipse(shown, *oval, bgr(color), 3, cv2.LINE_AA)
+    return shown
 
 
 class PoseChecker:
@@ -99,28 +112,38 @@ class EnrollWindow:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.cfg = config_mod.load(paths.config_path())
-        root.title("AutoLock - Đăng ký khuôn mặt chủ máy")
+        setup_window(root, "AutoLock - Đăng ký khuôn mặt")
         root.resizable(False, False)
         root.protocol("WM_DELETE_WINDOW", self.close)
+        pad = px(root, 28)
 
-        tk.Label(root, text="Đăng ký khuôn mặt chủ máy", font=FONT_TITLE).pack(padx=16, pady=(12, 4))
-        tk.Label(root, font=FONT, justify="center",
-                 text="Ngồi ở vị trí làm việc quen thuộc, đủ sáng. App chỉ lưu đặc trưng số của khuôn mặt,\n"
-                      "không lưu ảnh của bạn. Làm theo 6 bước; bước nào không nhận được tư thế sẽ tự qua sau 5s."
-                 ).pack(padx=16)
+        label(root, "Đăng ký khuôn mặt", font=FONT_TITLE).pack(anchor="w", padx=pad, pady=(px(root, 18), 0))
         self.preview_w = preview_width(root)
+        label(root, "Ngồi một mình ở vị trí làm việc quen thuộc, đủ sáng, rồi làm theo 6 bước. AutoLock chỉ lưu đặc "
+                    "trưng số của khuôn mặt, không lưu ảnh của bạn.", fg=MUTED, wraplength=self.preview_w
+              ).pack(anchor="w", padx=pad, pady=(px(root, 2), px(root, 10)))
         self.video = video_label(root, self.preview_w)
-        self.video.pack(padx=16, pady=8)
-        self.instruction = tk.Label(root, text="Đang mở camera...", font=("Segoe UI", 14, "bold"))
-        self.instruction.pack(padx=16)
-        self.progress = tk.Label(root, text="", font=FONT)
-        self.progress.pack(padx=16, pady=(2, 6))
-        buttons = tk.Frame(root)
-        buttons.pack(pady=(0, 12))
-        self.start_btn = tk.Button(buttons, text="Bắt đầu quét", font=FONT_BOLD, width=16,
-                                   command=self.start_scan, state="disabled")
-        self.start_btn.pack(side="left", padx=6)
-        tk.Button(buttons, text="Hủy", font=FONT, width=10, command=self.close).pack(side="left", padx=6)
+        self.video.pack(padx=pad)
+        steps = tk.Frame(root, bg=BG)
+        steps.pack(fill="x", padx=pad, pady=(px(root, 12), 0))
+        self.step_bars = []
+        for i in range(len(STEPS)):
+            bar = tk.Frame(steps, bg=ELEVATED, height=px(root, 4))
+            bar.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else px(root, 6), 0))
+            steps.columnconfigure(i, weight=1, uniform="step")
+            self.step_bars.append(bar)
+        self.instruction = label(root, "Đang mở camera...", font=("Segoe UI", 15, "bold"),
+                                 wraplength=self.preview_w)
+        self.instruction.pack(anchor="w", padx=pad, pady=(px(root, 10), 0))
+        self.progress = label(root, "", fg=MUTED, wraplength=self.preview_w)
+        self.progress.pack(anchor="w", padx=pad)
+        buttons = tk.Frame(root, bg=BG)
+        buttons.pack(anchor="e", padx=pad, pady=(px(root, 6), px(root, 20)))
+        Pill(buttons, "Để sau", self.close).pack(side="left", padx=(0, px(root, 10)))
+        self.start_btn = Pill(buttons, "Bắt đầu quét", self.start_scan, kind="primary", min_width=150)
+        self.start_btn.configure(state="disabled")
+        self.start_btn.pack(side="left")
+        center(root)
 
         self.engine = vision.FaceEngine()
         camlock.acquire()
@@ -163,7 +186,7 @@ class EnrollWindow:
         if self.done:
             return
         if self.feed.error:
-            self.instruction.configure(text=self.feed.error, fg="#c62828")
+            self.instruction.configure(text=self.feed.error, fg=DANGER)
             self.start_btn.configure(state="disabled")
             return
         now = time.time()
@@ -174,7 +197,7 @@ class EnrollWindow:
             self.feed.stop()
             camlock.release()
             self.camera_paused = True
-            self.instruction.configure(text="Camera đã tạm tắt. Bấm \"Bắt đầu quét\" để tiếp tục.", fg="black")
+            self.instruction.configure(text=f"Camera đã tạm tắt. Bấm \"{self.start_btn['text']}\" để tiếp tục.", fg=TEXT)
             self.start_btn.configure(state="normal")
             return
         frame = self.feed.latest()
@@ -189,21 +212,28 @@ class EnrollWindow:
             if not self.scanning:
                 self.start_btn.configure(state="normal")
                 if self.scan_error:
-                    self.instruction.configure(text="Chưa đạt, hãy quét lại", fg="#c62828")
+                    self.instruction.configure(text="Chưa đạt, hãy quét lại", fg=DANGER)
                     self.progress.configure(text=self.scan_error)
                 else:
                     self.instruction.configure(
-                        text="Sẵn sàng. Bấm \"Bắt đầu quét\"." if face else "Chưa thấy khuôn mặt...", fg="black")
+                        text="Sẵn sàng. Bấm \"Bắt đầu quét\"." if face else "Chưa thấy khuôn mặt...", fg=TEXT)
             else:
                 self.process(img, face, crowded)
-            shown = img.copy()
-            for f in (faces if crowded else [face] if face is not None else []):
-                x, y, w, h = [int(v) for v in f.box]
-                color = (0, 160, 255) if crowded else (0, 200, 0)
-                cv2.rectangle(shown, (x, y), (x + w, y + h), color, 2)
+            flash = self.scanning and now - self.last_sample < CAPTURE_FLASH
+            shown = draw_guide(img, WARNING if crowded else ACCENT if flash or self.done else TEXT)
+            if crowded:
+                for f in faces:
+                    x, y, w, h = [int(v) for v in f.box]
+                    cv2.rectangle(shown, (x, y), (x + w, y + h), bgr(WARNING), 2)
+            self._draw_steps()
             self._photo = to_photo(shown, max_width=self.preview_w)
             self.video.configure(image=self._photo)
         self._after = self.root.after(FRAME_INTERVAL_MS, self.loop)
+
+    def _draw_steps(self) -> None:
+        for i, bar in enumerate(self.step_bars):
+            bar.configure(bg=ACCENT if i < self.step_index else TEXT if self.scanning and i == self.step_index
+                          else ELEVATED)
 
     def process(self, img, face, crowded: bool = False) -> None:
         now = time.time()
@@ -211,13 +241,13 @@ class EnrollWindow:
         if crowded:
             # Không lấy mẫu và không tính giờ tự qua bước: mặt lớn nhất chưa chắc là chủ máy.
             self.step_started = now
-            self.instruction.configure(text="Chỉ để một người trong khung hình", fg="#c62828")
+            self.instruction.configure(text="Chỉ để một người trong khung hình", fg=DANGER)
             self.progress.configure(text=f"Tạm dừng ở bước {self.step_index + 1}/6 · tổng "
                                          f"{len(self.samples)}/{owner_mod.ENROLL_SAMPLES}")
             return
         elapsed = now - self.step_started
         remaining = max(0.0, STEP_TIMEOUT - elapsed)
-        self.instruction.configure(text=f"Bước {self.step_index + 1}/6: {step.title}", fg="#1565c0")
+        self.instruction.configure(text=f"Bước {self.step_index + 1}/6: {step.title}", fg=TEXT)
         self.progress.configure(
             text=f"Mẫu {self.step_samples}/{SAMPLES_PER_STEP} · tổng {len(self.samples)}/{owner_mod.ENROLL_SAMPLES}"
                  + ("" if face is not None else " · không thấy khuôn mặt")
@@ -245,6 +275,7 @@ class EnrollWindow:
         outliers = owner_mod.enroll_outliers(self.samples)
         if outliers:
             # Không lưu gì: hồ sơ cũ (nếu có) giữ nguyên, người dùng quét lại từ đầu.
+            self.step_index = 0
             self.scan_error = (f"{len(outliers)}/{len(self.samples)} ảnh quét không khớp nhau. Có thể có người khác "
                                "lọt vào khung hình hoặc thiếu sáng.")
             self.idle_since = time.time()
@@ -256,11 +287,12 @@ class EnrollWindow:
             lib.save(paths.owner_path())  # đăng ký lại = xóa mẫu tự học
             owner_mod.delete_thumbnails(paths.learned_dir())
         except OSError as e:
-            messagebox.showerror("AutoLock", f"Không lưu được: {e}")
+            info(self.root, "Không lưu được", str(e))
             self.close()
             return
-        self.instruction.configure(text="Hoàn tất! AutoLock đã nhận diện được bạn.", fg="#2e7d32")
+        self.instruction.configure(text="Hoàn tất! AutoLock đã nhận diện được bạn.", fg=ACCENT)
         self.progress.configure(text=f"Đã lưu {len(self.samples)} vector đặc trưng.")
+        self.start_btn.configure(text="Xong")
         self.feed.stop()
         camlock.release()
         self.root.after(1800, self.close)
@@ -280,6 +312,7 @@ class EnrollWindow:
 
 def run() -> int:
     enable_dpi_awareness()
+    set_app_id()
     vision.configure_cv()
     root = tk.Tk()
     EnrollWindow(root)
