@@ -22,6 +22,9 @@ SAMPLE_INTERVAL = 0.25
 STEP_TIMEOUT = 5.0
 YAW_TURN = 0.12
 PITCH_TURN = 0.08
+FRAME_INTERVAL_MS = 100         # xem trước ~10 khung hình/giây
+PREVIEW_DETECT_INTERVAL = 0.3   # chưa quét: dò mặt mỗi 0.3s
+IDLE_CAMERA_OFF = 120.0         # mở cửa sổ mà không quét quá 2 phút thì tắt camera
 
 
 @dataclass
@@ -124,9 +127,19 @@ class EnrollWindow:
         self.step_samples = 0
         self.pose = PoseChecker()
         self._photo = None
+        self._faces: list = []
+        self._last_detect = 0.0
+        self.idle_since = time.time()
+        self.camera_paused = False
         self._after = self.root.after(50, self.loop)
 
     def start_scan(self) -> None:
+        if self.camera_paused:
+            camlock.acquire()
+            self.feed = CameraFeed(self.cfg.camera_index)
+            self.root.after(800, self.feed.start)
+            self.camera_paused = False
+            self._after = self.root.after(FRAME_INTERVAL_MS, self.loop)
         self.scanning = True
         self.samples.clear()
         self.step_index = 0
@@ -142,10 +155,25 @@ class EnrollWindow:
             self.instruction.configure(text=self.feed.error, fg="#c62828")
             self.start_btn.configure(state="disabled")
             return
+        now = time.time()
+        if self.camera_paused:
+            return
+        if not self.scanning and now - self.idle_since > IDLE_CAMERA_OFF:
+            # Cửa sổ bị bỏ mặc: tắt camera cho đỡ tốn CPU/pin, bấm "Bắt đầu quét" để bật lại.
+            self.feed.stop()
+            camlock.release()
+            self.camera_paused = True
+            self.instruction.configure(text="Camera đã tạm tắt. Bấm \"Bắt đầu quét\" để tiếp tục.", fg="black")
+            self.start_btn.configure(state="normal")
+            return
         frame = self.feed.latest()
         if frame is not None:
             img = vision.enhance(frame)
-            faces = self.engine.detect(img)
+            # Chưa quét thì chỉ cần khung mặt để xem trước: dò thưa hơn (YuNet ~18 ms/lần).
+            if self.scanning or now - self._last_detect >= PREVIEW_DETECT_INTERVAL:
+                self._faces = self.engine.detect(img)
+                self._last_detect = now
+            faces = self._faces
             face = max(faces, key=lambda f: f.width) if faces else None
             if not self.scanning:
                 self.start_btn.configure(state="normal")
@@ -160,7 +188,7 @@ class EnrollWindow:
                 cv2.rectangle(shown, (x, y), (x + w, y + h), color, 2)
             self._photo = to_photo(shown, max_width=self.preview_w)
             self.video.configure(image=self._photo)
-        self._after = self.root.after(60, self.loop)
+        self._after = self.root.after(FRAME_INTERVAL_MS, self.loop)
 
     def process(self, img, face) -> None:
         now = time.time()
