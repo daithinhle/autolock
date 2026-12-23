@@ -24,6 +24,7 @@ YAW_TURN = 0.12
 PITCH_TURN = 0.08
 FRAME_INTERVAL_MS = 100         # xem trước ~10 khung hình/giây
 PREVIEW_DETECT_INTERVAL = 0.3   # chưa quét: dò mặt mỗi 0.3s
+OTHER_FACE_MIN_SCORE = 0.7      # khuôn mặt thứ hai từ điểm này trở lên = có người khác trong hình
 IDLE_CAMERA_OFF = 120.0         # mở cửa sổ mà không quét quá 2 phút thì tắt camera
 
 
@@ -41,6 +42,14 @@ STEPS = [
     Step("Cúi đầu xuống", "down"),
     Step("Nhìn thẳng vào camera", "front"),
 ]
+
+
+def pick_face(faces) -> tuple[vision.Face | None, bool]:
+    """(khuôn mặt lớn nhất, có người khác trong hình hay không). Bỏ qua phát hiện phụ điểm thấp (thường là nhầm)."""
+    if not faces:
+        return None, False
+    face = max(faces, key=lambda f: f.width)
+    return face, any(f is not face and f.score >= OTHER_FACE_MIN_SCORE for f in faces)
 
 
 class PoseChecker:
@@ -131,6 +140,7 @@ class EnrollWindow:
         self._last_detect = 0.0
         self.idle_since = time.time()
         self.camera_paused = False
+        self.scan_error = ""   # lý do lần quét trước bị từ chối
         self._after = self.root.after(50, self.loop)
 
     def start_scan(self) -> None:
@@ -141,6 +151,7 @@ class EnrollWindow:
             self.camera_paused = False
             self._after = self.root.after(FRAME_INTERVAL_MS, self.loop)
         self.scanning = True
+        self.scan_error = ""
         self.samples.clear()
         self.step_index = 0
         self.step_samples = 0
@@ -174,25 +185,36 @@ class EnrollWindow:
                 self._faces = self.engine.detect(img)
                 self._last_detect = now
             faces = self._faces
-            face = max(faces, key=lambda f: f.width) if faces else None
+            face, crowded = pick_face(faces)
             if not self.scanning:
                 self.start_btn.configure(state="normal")
-                self.instruction.configure(
-                    text="Sẵn sàng. Bấm \"Bắt đầu quét\"." if face else "Chưa thấy khuôn mặt...", fg="black")
+                if self.scan_error:
+                    self.instruction.configure(text="Chưa đạt, hãy quét lại", fg="#c62828")
+                    self.progress.configure(text=self.scan_error)
+                else:
+                    self.instruction.configure(
+                        text="Sẵn sàng. Bấm \"Bắt đầu quét\"." if face else "Chưa thấy khuôn mặt...", fg="black")
             else:
-                self.process(img, face)
+                self.process(img, face, crowded)
             shown = img.copy()
-            if face is not None:
-                x, y, w, h = [int(v) for v in face.box]
-                color = (0, 200, 0) if len(faces) == 1 else (0, 160, 255)
+            for f in (faces if crowded else [face] if face is not None else []):
+                x, y, w, h = [int(v) for v in f.box]
+                color = (0, 160, 255) if crowded else (0, 200, 0)
                 cv2.rectangle(shown, (x, y), (x + w, y + h), color, 2)
             self._photo = to_photo(shown, max_width=self.preview_w)
             self.video.configure(image=self._photo)
         self._after = self.root.after(FRAME_INTERVAL_MS, self.loop)
 
-    def process(self, img, face) -> None:
+    def process(self, img, face, crowded: bool = False) -> None:
         now = time.time()
         step = STEPS[self.step_index]
+        if crowded:
+            # Không lấy mẫu và không tính giờ tự qua bước: mặt lớn nhất chưa chắc là chủ máy.
+            self.step_started = now
+            self.instruction.configure(text="Chỉ để một người trong khung hình", fg="#c62828")
+            self.progress.configure(text=f"Tạm dừng ở bước {self.step_index + 1}/6 · tổng "
+                                         f"{len(self.samples)}/{owner_mod.ENROLL_SAMPLES}")
+            return
         elapsed = now - self.step_started
         remaining = max(0.0, STEP_TIMEOUT - elapsed)
         self.instruction.configure(text=f"Bước {self.step_index + 1}/6: {step.title}", fg="#1565c0")
@@ -220,6 +242,14 @@ class EnrollWindow:
 
     def finish(self) -> None:
         self.scanning = False
+        outliers = owner_mod.enroll_outliers(self.samples)
+        if outliers:
+            # Không lưu gì: hồ sơ cũ (nếu có) giữ nguyên, người dùng quét lại từ đầu.
+            self.scan_error = (f"{len(outliers)}/{len(self.samples)} ảnh quét không khớp nhau. Có thể có người khác "
+                               "lọt vào khung hình hoặc thiếu sáng.")
+            self.idle_since = time.time()
+            self.start_btn.configure(state="normal", text="Quét lại")
+            return
         self.done = True
         lib = owner_mod.OwnerLibrary(np.array(self.samples))
         try:

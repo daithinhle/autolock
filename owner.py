@@ -23,11 +23,24 @@ LEARN_MAX = 150
 LEARN_MAX_PER_DAY = 30
 LEARN_MIN_INTERVAL = 20.0
 LEARN_BELOW = 0.55           # chỉ học khi điểm < 0.55 (góc chưa có trong hồ sơ)
+ENROLL_MIN_AGREEMENT = 0.30  # mẫu đăng ký: độ giống (trung vị) với các mẫu còn lại, thấp hơn = người khác / ảnh hỏng
 ANCHOR_MIN = 0.30            # chống trôi: mẫu học phải giống bộ gốc >= 0.30
 TRACK_START = 0.50           # nhận ra chắc chắn -> bắt đầu bám theo
 TRACK_GAP = 2.0
 TRACK_GAP_INPUT = 5.0
 TRACK_MIN_IOU = 0.2
+
+
+def enroll_outliers(samples) -> list[int]:
+    """Chỉ số các mẫu đăng ký không khớp với phần còn lại.
+
+    Dùng trung vị nên vài mẫu lạ không kéo được cả bộ theo; hai người chia đôi bộ mẫu thì cả hai đều bị loại.
+    """
+    m = _as_matrix(samples)
+    if len(m) < 2:
+        return []
+    sims = m @ m.T
+    return [i for i in range(len(m)) if float(np.median(np.delete(sims[i], i))) < ENROLL_MIN_AGREEMENT]
 
 
 class OwnerLibrary:
