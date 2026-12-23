@@ -9,3 +9,4 @@ data/
 *.tmp
 # Model ONNX (~75 MB) tải bằng: python tools/download_models.py
 models/*.onnx
+*.zip

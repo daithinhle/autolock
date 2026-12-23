@@ -23,7 +23,17 @@ if (-not $SkipTests) {
     if ($LASTEXITCODE) { throw "Unit test lỗi" }
 }
 
-foreach ($d in "build\pyinstaller", "dist\AutoLock") {
+# Exe đang chạy giữ khóa file: xóa dở dist\AutoLock sẽ để lại bản hỏng ("Failed to import encodings module").
+$distExe = Join-Path $PSScriptRoot "dist\AutoLock\AutoLock.exe"
+$running = Get-Process AutoLock -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $distExe }
+if ($running) {
+    throw "AutoLock.exe (PID $($running.Id -join ', ')) đang chạy từ dist\AutoLock. Thoát app (chuột phải icon khay -> Thoát) rồi build lại."
+}
+
+# App không dùng mạng (ssl), numpy.random/fft, hay codec AVIF/WebP/ICC/font của Pillow: loại khỏi gói.
+# Build vào thư mục tạm, chỉ thay dist\AutoLock khi đã build xong.
+$newDist = "build\dist-new"
+foreach ($d in "build\pyinstaller", $newDist) {
     if (Test-Path $d) { Remove-Item -Recurse -Force $d }
 }
 
@@ -36,11 +46,31 @@ foreach ($d in "build\pyinstaller", "dist\AutoLock") {
     --hidden-import pystray._win32 `
     --hidden-import PIL.ImageTk `
     --exclude-module pytest `
+    --exclude-module ssl `
+    --exclude-module _ssl `
+    --exclude-module _hashlib `
+    --exclude-module numpy.random `
+    --exclude-module numpy.fft `
+    --exclude-module PIL._avif `
+    --exclude-module PIL._webp `
+    --exclude-module PIL._imagingcms `
+    --exclude-module PIL._imagingft `
     --workpath build\pyinstaller `
     --specpath build `
-    --distpath dist `
+    --distpath $newDist `
     main.py
-if ($LASTEXITCODE) { throw "PyInstaller lỗi" }
+if ($LASTEXITCODE) { throw "PyInstaller lỗi (dist\AutoLock cũ vẫn giữ nguyên)" }
+if (-not (Test-Path "$newDist\AutoLock\_internal\base_library.zip")) { throw "Bản build thiếu base_library.zip" }
+
+# Đổi tên thư mục là thao tác trọn vẹn: nếu bản cũ đang bị khóa thì đổi tên thất bại và không file nào bị xóa.
+New-Item -ItemType Directory -Force dist | Out-Null
+if (Test-Path "dist\AutoLock.old") { Remove-Item -Recurse -Force "dist\AutoLock.old" }
+if (Test-Path "dist\AutoLock") {
+    try { Rename-Item "dist\AutoLock" "AutoLock.old" -ErrorAction Stop }
+    catch { throw "Không thay được dist\AutoLock (có file đang bị dùng?): $_. Bản mới nằm ở $newDist\AutoLock" }
+}
+Move-Item "$newDist\AutoLock" "dist\AutoLock"
+if (Test-Path "dist\AutoLock.old") { Remove-Item -Recurse -Force "dist\AutoLock.old" -ErrorAction SilentlyContinue }
 
 # Bỏ file không dùng: backend ffmpeg của OpenCV (app đọc camera qua DirectShow) và codec AVIF của Pillow.
 $trash = Get-ChildItem dist\AutoLock -Recurse -File |
