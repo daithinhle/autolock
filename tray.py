@@ -2,35 +2,58 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 from functools import lru_cache
 
 from PIL import Image, ImageDraw
 
+import theme
+
 log = logging.getLogger(__name__)
 
 COLORS = {
-    "present": (46, 160, 67),     # xanh lá: có mặt
-    "warning": (230, 170, 0),     # vàng: sắp khóa
-    "locked": (210, 45, 45),      # đỏ: đã khóa
-    "paused": (128, 128, 128),    # xám: tạm dừng / không có camera / ngoài lịch
-    "busy": (40, 110, 220),       # xanh dương: app khác đang dùng camera
+    "present": theme.rgb("#1db954"),     # đậm hơn ACCENT để hình ổ khóa trắng nổi rõ; xanh lá: có mặt
+    "warning": theme.rgb(theme.WARNING),  # vàng: sắp khóa
+    "locked": theme.rgb("#e5484d"),      # đỏ: đã khóa
+    "paused": theme.rgb(theme.NEUTRAL),  # xám: tạm dừng / không có camera / ngoài lịch
+    "busy": theme.rgb(theme.INFO),       # xanh dương: app khác đang dùng camera
 }
 
 
 @lru_cache(maxsize=None)
 def make_icon(state: str, size: int = 64) -> Image.Image:
-    color = COLORS.get(state, COLORS["paused"])
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    s = size / 64.0
-    d.ellipse((2 * s, 2 * s, 62 * s, 62 * s), fill=color + (255,))
-    # Thân camera + ống kính.
+    """Ổ khóa trắng trên nền tròn màu trạng thái. Vẽ lớn gấp 8 rồi thu nhỏ cho mịn cạnh."""
+    color = COLORS.get(state, COLORS["paused"]) + (255,)
     white = (255, 255, 255, 255)
-    d.rounded_rectangle((13 * s, 22 * s, 43 * s, 44 * s), radius=4 * s, fill=white)
-    d.polygon([(43 * s, 30 * s), (53 * s, 23 * s), (53 * s, 43 * s), (43 * s, 36 * s)], fill=white)
-    d.ellipse((22 * s, 27 * s, 34 * s, 39 * s), fill=color + (255,))
-    return img
+    big = size * 8
+    s = big / 64.0
+    # Nền trong suốt cùng màu với hình tròn để viền không bị sẫm khi thu nhỏ.
+    img = Image.new("RGBA", (big, big), color[:3] + (0,))
+    d = ImageDraw.Draw(img)
+    d.ellipse((s, s, 63 * s, 63 * s), fill=color)
+    # Quai khóa: nửa vòng tròn + hai chân cắm vào thân.
+    d.arc((21 * s, 12 * s, 43 * s, 34 * s), 180, 360, fill=white, width=round(5 * s))
+    d.rectangle((21 * s, 23 * s, 26 * s, 31 * s), fill=white)
+    d.rectangle((38 * s, 23 * s, 43 * s, 31 * s), fill=white)
+    d.rounded_rectangle((16 * s, 28 * s, 48 * s, 50 * s), radius=4 * s, fill=white)
+    if size >= 20:   # nhỏ hơn thì lỗ khóa chỉ còn là vệt mờ
+        d.ellipse((28 * s, 33 * s, 36 * s, 41 * s), fill=color)
+        d.rounded_rectangle((30.25 * s, 38 * s, 33.75 * s, 46 * s), radius=1.5 * s, fill=color)
+    return img.resize((size, size), Image.LANCZOS)
+
+
+def _dark_menus() -> None:
+    """Menu khay nền tối. Hàm của uxtheme không có tài liệu chính thức (Windows 10 1903+): lỗi thì giữ menu sáng."""
+    try:
+        import ctypes
+        if sys.getwindowsversion().build < 18362:
+            return
+        ux = ctypes.WinDLL("uxtheme")
+        ux[135](2)   # SetPreferredAppMode(ForceDark)
+        ux[136]()    # FlushMenuThemes
+    except (AttributeError, OSError):
+        pass
 
 
 class Tray:
@@ -38,6 +61,7 @@ class Tray:
 
     def __init__(self, app):
         import pystray
+        _dark_menus()
         self._pystray = pystray
         self.app = app
         self.state = "paused"
