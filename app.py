@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 RELOAD_INTERVAL = 2.0
 HOUSEKEEPING_INTERVAL = 3600.0
 CONSENT_INTERVAL = 5.0
+OWNER_STEADY_INTERVAL = 1.0   # vừa nhận ra chủ máy: kiểm tra 1 lần/giây là đủ (ngưỡng khóa tính bằng nhiều giây)
 LOCK_ENGAGE_GRACE = 5.0   # chờ màn hình khóa xuất hiện sau LockWorkStation
 
 
@@ -159,7 +160,7 @@ class App:
         self._save_config_change(schedule_enabled=not self.cfg.schedule_enabled)
 
     def stranger_photo_count(self) -> int:
-        return len(strangers.list_photos(paths.strangers_dir()))
+        return strangers.count_photos(paths.strangers_dir())
 
     def open_strangers(self) -> None:
         d = paths.strangers_dir()
@@ -255,6 +256,7 @@ class App:
         """Một vòng kiểm tra. Trả về số giây nghỉ trước vòng tiếp theo."""
         self._reload_if_changed(now)
         self._housekeeping(now)
+        self.analyzer.release_idle(now)
         cfg = self.cfg
 
         # --- Máy đang khóa (kể cả Win+L): tắt camera, chờ mở khóa.
@@ -311,6 +313,8 @@ class App:
 
         # --- Nhịp kiểm tra.
         interval = 1.0 / (1.0 if winapi.on_battery() else max(cfg.fps, 0.2))
+        if self._last_verdict is Verdict.OWNER:
+            interval = max(interval, OWNER_STEADY_INTERVAL)
         stranger_only = input_recent and not self.policy.check_requested and not self.confirmer.pending
         if stranger_only:
             interval = max(interval, cfg.continuous_check_seconds)  # đang gõ: chỉ kiểm tra người lạ

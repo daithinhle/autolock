@@ -185,3 +185,42 @@ def test_person_detector_skipped_when_face_visible_and_throttled():
     for i in range(10):                       # vắng mặt 5s ở 2 lần/giây: YOLOX chỉ chạy mỗi 2s
         assert a.analyze(black, t + 10 + i * 0.5, input_recent=False).verdict.value == "absent"
     assert a.person_runs == 3
+
+
+def test_owner_steady_checks_once_per_second_then_full_rate(env, monkeypatch):
+    app, state, img = env
+    calls = []
+    real = app.analyzer.analyze
+    monkeypatch.setattr(app.analyzer, "analyze", lambda *a: (calls.append(Clock.t), real(*a))[1])
+    FakeCamera.frame = cv2.resize(img, (640, 480))
+    run(app, 10)
+    assert 9 <= len(calls) <= 11          # chủ máy ngồi yên: 1 lần/giây
+    FakeCamera.frame = np.zeros((480, 640, 3), np.uint8)
+    run(app, 2)
+    calls.clear()
+    run(app, 5)
+    assert 9 <= len(calls) <= 11          # mất dấu: quay lại 2 lần/giây
+    assert state["locks"] == 0
+
+
+def test_person_detector_released_when_idle():
+    import analyzer
+    import config
+
+    class Fake:
+        made = 0
+
+        def __init__(self):
+            Fake.made += 1
+
+        def has_big_person(self, img):
+            return False
+
+    a = analyzer.Analyzer(config.Config(), engine=None, library=None, person_detector_factory=Fake)
+    a._detect_person(None, 100.0)
+    a.release_idle(130.0)
+    assert a._person is not None
+    a.release_idle(161.0)
+    assert a._person is None
+    a._detect_person(None, 170.0)
+    assert Fake.made == 2 and a.person_runs == 2

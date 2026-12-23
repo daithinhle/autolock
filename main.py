@@ -10,10 +10,14 @@ offline.install()  # chặn mạng trước khi nạp bất kỳ thư viện nà
 
 import argparse  # noqa: E402
 import logging  # noqa: E402
+import os  # noqa: E402
 import sys  # noqa: E402
 
 import logsetup  # noqa: E402
 import paths  # noqa: E402
+
+# Trước khi nạp numpy: mặc định OpenBLAS giữ sẵn bộ đệm cho mọi nhân CPU (~480 MB cấp phát) dù app chỉ nhân ma trận nhỏ.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 
 def parse_args(argv=None) -> argparse.Namespace:

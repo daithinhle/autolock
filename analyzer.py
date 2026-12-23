@@ -17,6 +17,7 @@ from presence import FaceInfo, Verdict, classify
 log = logging.getLogger(__name__)
 
 PERSON_INTERVAL = 2.0     # YOLOX (nặng nhất) chạy tối đa 1 lần / 2s, giữa các lần dùng lại kết quả
+PERSON_UNLOAD_AFTER = 60.0  # không dùng YOLOX bấy nhiêu giây thì nhả model (~47 MB; nạp lại ~80 ms)
 FACE_AS_PERSON_WIDTH = 48  # thấy mặt cỡ này trở lên = có người ngồi trước máy, khỏi chạy YOLOX
 FACE_AS_PERSON_SCORE = 0.7
 
@@ -61,6 +62,13 @@ class Analyzer:
                 log.error("Không nạp được model phát hiện người: %s", e)
                 self._person_factory = None
         return self._person
+
+    def release_idle(self, now: float) -> None:
+        """Nhả YOLOX khi đã lâu không cần; lần dùng sau tự nạp lại."""
+        if self._person is not None and (self._person_checked_at is None
+                                         or abs(now - self._person_checked_at) >= PERSON_UNLOAD_AFTER):
+            self._person = None
+            log.debug("Nhả model phát hiện người")
 
     def _detect_person(self, img: np.ndarray, now: float) -> bool | None:
         """YOLOX tốn ~100 ms CPU/lần: chạy tối đa 1 lần mỗi PERSON_INTERVAL giây, giữa các lần dùng lại kết quả."""

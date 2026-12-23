@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from datetime import datetime
 from pathlib import Path
@@ -87,6 +88,15 @@ def list_photos(directory: Path) -> list[Path]:
     if not directory.is_dir():
         return []
     return sorted(directory.glob("*.jpg"), key=lambda p: p.stat().st_mtime, reverse=True)
+
+
+def count_photos(directory: Path) -> int:
+    """Chỉ đếm, không đọc thời gian từng file (menu khay gọi mỗi lần làm mới)."""
+    try:
+        with os.scandir(directory) as it:
+            return sum(e.name.lower().endswith(".jpg") for e in it)
+    except OSError:
+        return 0
 
 
 def cleanup(directory: Path, retention_days: int, now: float | None = None, max_files: int = MAX_FILES) -> int:
