@@ -168,3 +168,20 @@ def test_idle_lock_without_camera(env):
     state["idle"] = 61
     run(app, 1)
     assert state["locks"] == 1
+
+
+def test_person_detector_skipped_when_face_visible_and_throttled():
+    import analyzer
+    import config
+    vision.configure_cv()
+    a = analyzer.Analyzer(config.Config(), vision.FaceEngine(), library=None,
+                          person_detector_factory=vision.PersonDetector)
+    face = cv2.resize(vision.imread(FACE), (640, 480))
+    t = Clock.t
+    for i in range(10):                       # chưa đăng ký nhưng thấy mặt: có người, không cần YOLOX
+        assert a.analyze(face, t + i * 0.5, input_recent=False).verdict.value == "present"
+    assert a.person_runs == 0
+    black = np.zeros((480, 640, 3), np.uint8)
+    for i in range(10):                       # vắng mặt 5s ở 2 lần/giây: YOLOX chỉ chạy mỗi 2s
+        assert a.analyze(black, t + 10 + i * 0.5, input_recent=False).verdict.value == "absent"
+    assert a.person_runs == 3

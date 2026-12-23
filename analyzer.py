@@ -16,7 +16,9 @@ from presence import FaceInfo, Verdict, classify
 
 log = logging.getLogger(__name__)
 
-PERSON_REUSE = 1.5
+PERSON_INTERVAL = 2.0     # YOLOX (nặng nhất) chạy tối đa 1 lần / 2s, giữa các lần dùng lại kết quả
+FACE_AS_PERSON_WIDTH = 48  # thấy mặt cỡ này trở lên = có người ngồi trước máy, khỏi chạy YOLOX
+FACE_AS_PERSON_SCORE = 0.7
 
 
 @dataclass
@@ -43,7 +45,9 @@ class Analyzer:
         self.tracker = owner_mod.OwnerTracker()
         self.learned_dir = learned_dir or paths.learned_dir()
         self._thumb_private: bool | None = None
-        self._person_seen_at: float | None = None
+        self._person_checked_at: float | None = None
+        self._person_result: bool | None = None
+        self.person_runs = 0  # số lần chạy YOLOX (để đo/test)
 
     def set_library(self, library: owner_mod.OwnerLibrary | None) -> None:
         self.library = library
@@ -59,15 +63,16 @@ class Analyzer:
         return self._person
 
     def _detect_person(self, img: np.ndarray, now: float) -> bool | None:
-        """Kết quả "có người" được dùng lại tối đa PERSON_REUSE giây (model nặng nhất)."""
-        if self._person_seen_at is not None and now - self._person_seen_at < PERSON_REUSE:
-            return True
+        """YOLOX tốn ~100 ms CPU/lần: chạy tối đa 1 lần mỗi PERSON_INTERVAL giây, giữa các lần dùng lại kết quả."""
+        if self._person_checked_at is not None and 0 <= now - self._person_checked_at < PERSON_INTERVAL:
+            return self._person_result
         det = self._person_detector()
         if det is None:
             return None
-        found = det.has_big_person(img)
-        self._person_seen_at = now if found else None
-        return found
+        self._person_result = det.has_big_person(img)
+        self._person_checked_at = now
+        self.person_runs += 1
+        return self._person_result
 
     def analyze(self, frame: np.ndarray, now: float, input_recent: bool) -> Analysis:
         cfg = self.cfg
@@ -89,7 +94,12 @@ class Analyzer:
                           tracked=tracked and i == 0) for i, f in enumerate(faces)]
         verdict = classify(infos, False, input_recent, cfg.owner_threshold, cfg.stranger_threshold)
         person = None
-        if verdict is Verdict.ABSENT and cfg.use_person:
+        if verdict is Verdict.ABSENT and any(f.width >= FACE_AS_PERSON_WIDTH and f.score >= FACE_AS_PERSON_SCORE
+                                              for f in faces):
+            # Mặt không rõ ai (chưa đăng ký, nghiêng, điểm lưng chừng) nhưng rõ là có người: khỏi chạy YOLOX.
+            person = True
+            verdict = Verdict.PRESENT
+        elif verdict is Verdict.ABSENT and cfg.use_person:
             person = self._detect_person(img, now)
             if person:
                 verdict = Verdict.PRESENT

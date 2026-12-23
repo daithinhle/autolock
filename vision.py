@@ -165,7 +165,7 @@ class FaceEngine:
 class PersonDetector:
     """YOLOX-S (COCO), chỉ lấy lớp người."""
 
-    INPUT = 640
+    INPUT = 320   # 320x320 cho kết quả như 640x640 với người ngồi gần webcam, rẻ hơn ~4 lần (~95 ms so với ~390 ms)
     STRIDES = (8, 16, 32)
 
     def __init__(self, models: Path | None = None):
