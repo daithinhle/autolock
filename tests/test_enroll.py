@@ -101,3 +101,34 @@ def test_mixed_scan_rejected_keeps_old_profile_and_can_retry(window, owner_vecto
     assert window.scan_error == "" and window.samples == []
     scan(window, own)
     assert window.done
+
+
+def test_camera_error_can_be_retried_with_new_camera(window, monkeypatch):
+    released, opened = [], []
+    monkeypatch.setattr(enroll.camlock, "release", lambda: released.append(1))
+    monkeypatch.setattr(enroll.camlock, "acquire", lambda: None)
+
+    class Feed:
+        error = None
+
+        def __init__(self, index):
+            opened.append(index)
+
+        def start(self):
+            pass
+
+        def latest(self):
+            return None
+
+    monkeypatch.setattr(enroll, "CameraFeed", Feed)
+    window.step_bars, window.step_index = [], 3
+    window.feed = SimpleNamespace(error="Camera bị ngắt.", stop=lambda: None)
+    window.loop()
+    assert released and not window.scanning and window.step_index == 0
+    assert window.instruction.text == "Camera bị ngắt." and window.start_btn.text == "Thử lại"
+
+    enroll.config_mod.save(enroll.config_mod.Config(camera_index=2), paths.config_path())
+    window.retry_camera()
+    assert opened == [2] and window.start_btn.text == "Bắt đầu quét"
+    window.loop()
+    assert not window.scanning

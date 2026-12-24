@@ -7,6 +7,7 @@ Tự khóa Windows khi bạn (chủ máy) rời khỏi webcam. Chạy ẩn ở k
 Mở `AutoLock.exe`: cửa sổ **Đăng ký khuôn mặt chủ máy** hiện ra (đây là cửa sổ duy nhất có hình camera).
 Ngồi một mình trước camera, bấm "Bắt đầu quét" rồi làm theo 6 bước: nhìn thẳng, quay trái, quay phải, ngẩng, cúi, nhìn thẳng.
 Bước đầu ghi lại tư thế gốc của bạn, các bước sau so với tư thế đó. Nếu một bước không nhận được tư thế, sau 5s nó tự chấp nhận.
+Camera lỗi hay đang bận thì bấm "Thử lại" (đổi "Camera số" trong Cài đặt trước nếu cần).
 Có người thứ hai trong hình thì app tạm dừng lấy mẫu. Quét xong mà các mẫu không khớp nhau thì phải quét lại, hồ sơ cũ giữ nguyên.
 App chỉ lưu 24 vector đặc trưng vào `%LOCALAPPDATA%\AutoLock\owner.npz`. Đăng ký lại bằng menu tray.
 

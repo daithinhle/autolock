@@ -166,13 +166,35 @@ class EnrollWindow:
         self.scan_error = ""   # lý do lần quét trước bị từ chối
         self._after = self.root.after(50, self.loop)
 
+    def _reopen_camera(self) -> None:
+        camlock.acquire()
+        self.feed = CameraFeed(self.cfg.camera_index)
+        self.root.after(800, self.feed.start)   # chờ tiến trình chính nhả camera
+        self.camera_paused = False
+        self._after = self.root.after(FRAME_INTERVAL_MS, self.loop)
+
+    def _camera_failed(self) -> None:
+        """Dừng quét, trả camera cho tiến trình chính và cho thử lại ngay trong cửa sổ này."""
+        self.instruction.configure(text=self.feed.error, fg=DANGER)
+        self.progress.configure(text="")
+        self.feed.stop()
+        camlock.release()
+        self.scanning = False
+        self.step_index = 0
+        self._draw_steps()
+        self.start_btn.configure(state="normal", text="Thử lại", command=self.retry_camera)
+
+    def retry_camera(self) -> None:
+        self.cfg = config_mod.load(paths.config_path())   # có thể vừa đổi "Camera số" trong Cài đặt
+        self.scan_error = ""
+        self.idle_since = time.time()
+        self.instruction.configure(text="Đang mở camera...", fg=TEXT)
+        self.start_btn.configure(state="disabled", text="Bắt đầu quét", command=self.start_scan)
+        self._reopen_camera()
+
     def start_scan(self) -> None:
         if self.camera_paused:
-            camlock.acquire()
-            self.feed = CameraFeed(self.cfg.camera_index)
-            self.root.after(800, self.feed.start)
-            self.camera_paused = False
-            self._after = self.root.after(FRAME_INTERVAL_MS, self.loop)
+            self._reopen_camera()
         self.scanning = True
         self.scan_error = ""
         self.samples.clear()
@@ -186,8 +208,7 @@ class EnrollWindow:
         if self.done:
             return
         if self.feed.error:
-            self.instruction.configure(text=self.feed.error, fg=DANGER)
-            self.start_btn.configure(state="disabled")
+            self._camera_failed()
             return
         now = time.time()
         if self.camera_paused:
