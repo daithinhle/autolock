@@ -1,6 +1,7 @@
-opencv-python
-numpy
-pystray
-pillow
-pytest
-pyinstaller
+# Phiên bản đã chạy test và đóng gói (Python 3.15). Đổi phiên bản thì chạy lại test và build.ps1.
+opencv-python==5.0.0.93
+numpy==2.5.4
+pystray==0.19.5
+pillow==13.0.0
+pytest==9.2.0
+pyinstaller==6.22.3
