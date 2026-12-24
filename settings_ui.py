@@ -379,13 +379,32 @@ class SettingsWindow:
         if c.schedule_enabled and not c.schedule_days:
             self._say("Chưa lưu. Chọn ít nhất một ngày cho lịch hoạt động.", DANGER)
             return
-        config_mod.save(c, paths.config_path())
+        try:
+            config_mod.save(c, paths.config_path())
+        except OSError as e:
+            self._say(f"Chưa lưu. Không ghi được cấu hình: {e}", DANGER)
+            return
+        self.cfg = c.normalized()
         if not c.learn_thumbnails:
             owner_mod.delete_thumbnails(paths.learned_dir())
-        if self.v_autostart.get() != winapi.autostart_enabled():
-            winapi.set_autostart(bool(self.v_autostart.get()))
-        self.cfg = c.normalized()
+        if not self._apply_autostart():
+            self._say("Đã lưu cài đặt, nhưng Windows không cho đổi mục \"Chạy cùng Windows\".", WARNING)
+            return
         self._say("Đã lưu cài đặt.", ACCENT)
+
+    def _apply_autostart(self) -> bool:
+        """False nếu không đổi được; công tắc trở về trạng thái thật."""
+        wanted = bool(self.v_autostart.get())
+        if wanted == winapi.autostart_enabled():
+            return True
+        try:
+            winapi.set_autostart(wanted)
+            ok = winapi.autostart_enabled() == wanted   # set_autostart(False) không báo lỗi khi xóa thất bại
+        except OSError:
+            ok = False
+        if not ok:
+            self.v_autostart.set(winapi.autostart_enabled())
+        return ok
 
 
 def score_color(score: float) -> str:

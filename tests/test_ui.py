@@ -46,6 +46,25 @@ def test_settings_save_roundtrip_and_validation(root):
     assert config.load(paths.config_path()).lock_seconds == 20
 
 
+def test_save_failures_are_reported(root, monkeypatch):
+    w = settings_ui.SettingsWindow(root)
+
+    def denied(*a):
+        raise PermissionError("bị từ chối")
+
+    with monkeypatch.context() as m:
+        m.setattr(config, "save", denied)
+        w.save()
+    assert "Chưa lưu" in w.status["text"]
+    for set_autostart in (denied, lambda on: None):   # báo lỗi, hoặc im lặng mà không đổi
+        monkeypatch.setattr(winapi, "set_autostart", set_autostart)
+        w.v_autostart.set(True)
+        w.save()
+        assert "không cho đổi" in w.status["text"] and not w.v_autostart.get()
+    w.save()
+    assert w.status["text"] == "Đã lưu cài đặt."
+
+
 def test_all_pages_open_with_broken_photo(root):
     d = paths.strangers_dir()
     d.mkdir(parents=True)
